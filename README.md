@@ -6,7 +6,7 @@ A static guided meditation app with multiple practice styles, duration presets f
 
 - Six meditation styles: Regenerating Light, Mindfulness, Mantra-Style, Loving-Kindness, Body Scan, and Zen Counting.
 - Duration presets: 1m, 5m, 10m, 20m, and 60m.
-- ElevenLabs narration clips split by routine stage.
+- ElevenLabs narration clips split by routine stage. If a clip cannot play, the Voice picker controls browser speech: Auto uses the best available voice, and an unavailable device voice falls back to Auto until it returns.
 - Low-volume looping background music.
 - Responsive single-page design that runs directly in the browser.
 

@@ -44,14 +44,26 @@ async function openApp(t, { mockMedia = true } = {}) {
   await page.clock.install();
   if (mockMedia) {
     await page.addInitScript(() => {
-      const media = window.testMedia = { plays: [], pauses: [], spoken: [], pending: [], cancels: 0 };
+      const media = window.testMedia = { plays: [], pauses: [], spoken: [], spokenVoices: [], pending: [], cancels: 0 };
       Object.defineProperty(window, "AudioContext", { value: undefined, configurable: true });
       Object.defineProperty(window, "webkitAudioContext", { value: undefined, configurable: true });
-      Object.defineProperty(window, "speechSynthesis", { value: {
-        getVoices: () => [], addEventListener() {},
+      let voices = [];
+      const speech = Object.assign(new EventTarget(), {
+        getVoices: () => voices,
         cancel() { media.cancels += 1; },
-        speak(utterance) { media.spoken.push(utterance.text); },
-      }, configurable: true });
+        speak(utterance) {
+          media.spoken.push(utterance.text);
+          media.spokenVoices.push(utterance.voice?.voiceURI ?? null);
+        },
+      });
+      Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+      Object.defineProperty(window, "SpeechSynthesisUtterance", {
+        value: class { constructor(text) { this.text = text; } }, configurable: true,
+      });
+      media.setVoices = (updated) => {
+        voices = updated;
+        speech.dispatchEvent(new Event("voiceschanged"));
+      };
       HTMLMediaElement.prototype.play = function () {
         media.plays.push(this.src);
         if (this.src.includes("/assets/audio/")) {
@@ -154,6 +166,60 @@ test("background playback failure leaves the timer and controls usable", async t
   await pause(page);
   await start(page);
   assert.equal(await page.locator("#start-pause").getAttribute("aria-label"), "Pause routine");
+});
+
+const voice = (voiceURI, name, lang = "en-US") => ({ voiceURI, name, lang, localService: true });
+const standard = voice("standard", "Standard Voice");
+const warm = voice("warm", "Aria Natural Voice");
+const french = voice("french", "French Voice", "fr-FR");
+const setVoices = (page, voices) => page.evaluate(values => window.testMedia.setVoices(values), voices);
+
+async function startWithUnavailableClip(page) {
+  const before = await page.evaluate(() => window.testMedia.spokenVoices.length);
+  await start(page);
+  await page.evaluate(() => window.testMedia.fail(window.testMedia.pending.length - 1));
+  const newVoices = await page.evaluate(from => window.testMedia.spokenVoices.slice(from), before);
+  assert.equal(newVoices.length, 1, "the failed clip should trigger one fallback utterance");
+  await pause(page);
+  return newVoices[0];
+}
+
+test("Auto remains selected while fallback follows refreshed device voices", async t => {
+  const page = await openApp(t);
+  const picker = page.getByRole("combobox", { name: "Voice", exact: true });
+  await setVoices(page, [standard]);
+  assert.equal(await picker.inputValue(), "");
+  assert.equal(await startWithUnavailableClip(page), "standard");
+
+  await setVoices(page, [standard, warm, french]);
+  assert.equal(await picker.inputValue(), "");
+  assert.equal(await startWithUnavailableClip(page), "warm");
+  await picker.selectOption("standard");
+  assert.equal(await startWithUnavailableClip(page), "standard");
+
+  await picker.selectOption({ label: "Auto" });
+  await setVoices(page, [standard, warm]);
+  assert.equal(await picker.inputValue(), "");
+  assert.equal(await startWithUnavailableClip(page), "warm");
+});
+
+test("a temporarily absent explicit voice falls back without leaving the picker blank", async t => {
+  const page = await openApp(t);
+  const picker = page.getByRole("combobox", { name: "Voice", exact: true });
+  await setVoices(page, [warm, standard]);
+  await picker.selectOption("standard");
+  assert.equal(await startWithUnavailableClip(page), "standard");
+
+  await setVoices(page, []);
+  assert.equal(await picker.evaluate(select => select.selectedOptions[0]?.textContent ?? null), "Auto");
+  assert.equal(await startWithUnavailableClip(page), null);
+  await setVoices(page, [french, warm]);
+  assert.equal(await picker.evaluate(select => select.selectedOptions[0]?.textContent ?? null), "Auto");
+  assert.equal(await startWithUnavailableClip(page), "warm");
+
+  await setVoices(page, [warm, standard]);
+  assert.equal(await picker.inputValue(), "standard");
+  assert.equal(await startWithUnavailableClip(page), "standard");
 });
 
 test("packaged narration and background music load and play in Chromium", async t => {

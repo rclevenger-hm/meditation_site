@@ -738,25 +738,23 @@ function speakText(text) {
 function loadVoices() {
   if (!("speechSynthesis" in window)) return;
 
-  voiceState.voices = window.speechSynthesis.getVoices();
-  const englishVoices = voiceState.voices.filter((voice) => voice.lang?.toLowerCase().startsWith("en"));
-  const voices = englishVoices.length ? englishVoices : voiceState.voices;
-  const preferred = chooseWarmVoice(voices);
+  const installedVoices = window.speechSynthesis.getVoices();
+  const englishVoices = installedVoices.filter((voice) => voice.lang?.toLowerCase().startsWith("en"));
+  voiceState.voices = englishVoices.length ? englishVoices : installedVoices;
 
   voiceSelect.innerHTML = '<option value="">Auto</option>';
-  voices.forEach((voice) => {
+  voiceState.voices.forEach((voice) => {
     const option = document.createElement("option");
     option.value = voice.voiceURI;
     option.textContent = voice.name.replace(/\s*\(.*?\)\s*/g, "");
     voiceSelect.append(option);
   });
 
-  if (!voiceState.selectedVoiceURI && preferred) {
-    voiceSelect.value = preferred.voiceURI;
-    voiceState.selectedVoiceURI = preferred.voiceURI;
-  } else {
-    voiceSelect.value = voiceState.selectedVoiceURI;
-  }
+  // A refreshed device list can temporarily omit an explicitly chosen voice.
+  // Show Auto while it is unavailable without overwriting that preference.
+  voiceSelect.value = voiceState.voices.some((voice) => voice.voiceURI === voiceState.selectedVoiceURI)
+    ? voiceState.selectedVoiceURI
+    : "";
 }
 
 function chooseWarmVoice(voices) {
