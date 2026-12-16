@@ -660,12 +660,19 @@ function playNarrationClip(stageIndex, fallbackText) {
   clip.preload = "auto";
   clip.volume = 0.96;
   audio.narration = clip;
-  clip.play().catch(() => {
-    // A rejected play can settle after Pause, reset, or a newer stage.
+  const fallBack = () => {
+    // A media error and play rejection may both describe the same failure.
+    // Ignore either signal after Pause, completion, or a newer stage.
     if (audio.narration !== clip) return;
     audio.narration = null;
+    clip.pause();
     speakText(fallbackText);
-  });
+  };
+  clip.addEventListener("error", fallBack, { once: true });
+  clip.addEventListener("ended", () => {
+    if (audio.narration === clip) audio.narration = null;
+  }, { once: true });
+  clip.play().catch(fallBack);
   return true;
 }
 

@@ -28,7 +28,7 @@ function app({ webAudio = false } = {}) {
       querySelectorAll: selector => selector === ".step" ? Array.from({ length: 5 }, node) : [],
       createElement(tag) {
         if (tag !== "audio") return node();
-        const track = { src: "", currentTime: 0, pauseCount: 0, playCount: 0, addEventListener() {},
+        const track = Object.assign(new EventTarget(), { src: "", currentTime: 0, pauseCount: 0, playCount: 0,
           pause() { this.pauseCount += 1; },
           play() {
             this.playCount += 1;
@@ -36,7 +36,7 @@ function app({ webAudio = false } = {}) {
               ? new Promise((resolve, reject) => pending.push({ track: this, resolve, reject }))
               : Promise.resolve();
           },
-        };
+        });
         tracks.push(track);
         return track;
       },
@@ -89,6 +89,34 @@ for (const [name, interrupt] of [
 test("current failed narration uses the speech fallback", async () => {
   const a = app(); a.context.start(); await a.fail(0);
   assert.equal(a.spoken.length, 1);
+});
+
+test("a playback error after successful start falls back once", async () => {
+  const a = app(); a.context.start();
+  a.pending[0].resolve();
+  await Promise.resolve();
+  a.pending[0].track.dispatchEvent(new Event("error"));
+  a.pending[0].track.dispatchEvent(new Event("error"));
+  assert.equal(a.spoken.length, 1);
+  assert.equal(a.pending[0].track.pauseCount, 1);
+});
+
+test("duplicate or obsolete narration errors cannot speak again", async () => {
+  const a = app(); a.context.start();
+  a.pending[0].track.dispatchEvent(new Event("error"));
+  await a.fail(0);
+  assert.equal(a.spoken.length, 1, "error event and play rejection belong to the same clip");
+
+  a.context.speakStage(1);
+  a.pending[1].resolve();
+  a.pending[1].track.dispatchEvent(new Event("ended"));
+  a.pending[1].track.dispatchEvent(new Event("error"));
+  assert.equal(a.spoken.length, 1, "a finished clip must not speak again");
+
+  a.context.speakStage(2);
+  a.context.pause();
+  a.pending[2].track.dispatchEvent(new Event("error"));
+  assert.equal(a.spoken.length, 1, "a paused session must remain silent");
 });
 
 test("a newer stage cancels speech and ignores stale playback rejections", async () => {
