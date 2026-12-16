@@ -106,6 +106,25 @@ test("current narration failure falls back once and the next stage cancels old s
   assert.ok(await page.evaluate(() => window.testMedia.cancels) > cancels, "a new clip must cancel the previous speech fallback");
 });
 
+test("a broken clip after Start falls back, but a late error after Pause is silent", async t => {
+  const page = await openApp(t);
+  await start(page);
+  await page.evaluate(async () => {
+    const clip = window.testMedia.pending[0];
+    clip.resolve();
+    await Promise.resolve();
+    clip.element.dispatchEvent(new Event("error"));
+    clip.element.dispatchEvent(new Event("error"));
+  });
+  assert.equal((await spoken(page)).length, 1, "a clip interruption should speak exactly once");
+  await pause(page);
+  await start(page);
+  await page.evaluate(async () => { window.testMedia.pending.at(-1).resolve(); });
+  await pause(page);
+  await page.evaluate(() => window.testMedia.pending.at(-1).element.dispatchEvent(new Event("error")));
+  assert.equal((await spoken(page)).length, 1, "a late media error must not restart a paused session");
+});
+
 test("paused sessions cancel delayed fallback tones", async t => {
   const page = await openApp(t);
   await start(page);
